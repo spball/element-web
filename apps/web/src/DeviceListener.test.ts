@@ -8,7 +8,7 @@ Please see LICENSE files in the repository root for full details.
 
 // @vitest-environment happy-dom
 
-import { vi, describe, it, expect, beforeEach, afterEach, type Mocked } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished, type Mocked } from "vitest";
 import {
     MatrixEvent,
     type Room,
@@ -30,6 +30,8 @@ import { getMockClientWithEventEmitter, mockPlatformPeg } from "test-utils";
 
 import {
     DeviceListener,
+    CurrentDeviceEvents,
+    type DeviceState,
     ACCOUNT_DATA_KEY_M_KEY_BACKUP,
     ACCOUNT_DATA_KEY_M_KEY_BACKUP_DISABLED_UNSTABLE,
     RECOVERY_ACCOUNT_DATA_KEY,
@@ -155,6 +157,7 @@ describe("DeviceListener", () => {
     const createAndStart = async (): Promise<DeviceListener> => {
         const instance = new DeviceListener();
         instance.start(mockClient);
+        onTestFinished(() => instance.stop());
         await flushPromises();
         return instance;
     };
@@ -373,6 +376,41 @@ describe("DeviceListener", () => {
             });
             await createAndStart();
             expect(console.error).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not let an older recheck's result overwrite a newer one", async () => {
+            // Given the device is not verified, and the recheck that finds that out is stuck waiting
+            // for our own device keys, which is its last step before it sets the state.
+            mockCrypto!.isCrossSigningReady.mockResolvedValue(true);
+            mockCrypto!.getDeviceVerificationStatus.mockResolvedValue(
+                new DeviceVerificationStatus({ trustCrossSignedDevices: true, crossSigningVerified: false }),
+            );
+            const deviceInfo = Promise.withResolvers<Map<string, Map<string, Device>>>();
+            mockCrypto!.getUserDeviceInfo.mockReturnValue(deviceInfo.promise);
+
+            const instance = await createAndStart();
+            const states: DeviceState[] = [];
+            instance.currentDeviceChangedEmitter.on(CurrentDeviceEvents.DeviceStateChanged, (state) =>
+                states.push(state),
+            );
+
+            // When the device becomes verified while that recheck is still running, and something
+            // asks for another recheck
+            mockCrypto!.getDeviceVerificationStatus.mockResolvedValue(
+                new DeviceVerificationStatus({ trustCrossSignedDevices: true, crossSigningVerified: true }),
+            );
+            mockCrypto!.getSecretStorageStatus.mockResolvedValue(readySecretStorageStatus);
+            mockCrypto!.getActiveSessionBackupVersion.mockResolvedValue("1");
+            instance.recheck();
+            await flushPromises();
+
+            // ... and then the older recheck finishes, with its out-of-date result
+            deviceInfo.resolve(new Map());
+            await flushPromises();
+
+            // Then we end up with the newer recheck's result, not the older one's
+            expect(states).toEqual(["verify_this_session", "ok"]);
+            expect(instance.getDeviceState()).toBe("ok");
         });
 
         describe("set up encryption", () => {

@@ -6,7 +6,7 @@
  */
 
 import { type Locator, type Page } from "@playwright/test";
-import { closeReleaseAnnouncementIfExists, rejectToast } from "@element-hq/element-web-playwright-common";
+import { rejectToast } from "@element-hq/element-web-playwright-common";
 
 import { expect, test } from "../../../element-web-test";
 import { type ElementAppPage } from "../../../pages/ElementAppPage";
@@ -64,7 +64,7 @@ test.describe("Room list custom sections", () => {
      * skipped when none is given.
      */
     async function createCustomSection(page: Page, sectionName: string, roomNames: string[] = []): Promise<void> {
-        const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New conversation" });
+        const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New" });
         await composeMenu.click();
         await page.getByRole("menuitem", { name: "New section" }).click();
 
@@ -110,9 +110,6 @@ test.describe("Room list custom sections", () => {
         // The toasts are displayed above the search section
         await rejectToast(page, "Verify this device");
         await rejectToast(page, "Notifications");
-
-        // Close the release announcement about the new room list sections
-        await closeReleaseAnnouncementIfExists(page, "Introducing Sections");
 
         // Focus the user menu to avoid hover decoration
         await page.getByRole("button", { name: "User menu" }).focus();
@@ -211,7 +208,7 @@ test.describe("Room list custom sections", () => {
         test("should cancel section creation when dialog is dismissed", async ({ page, app }) => {
             await app.client.createRoom({ name: "my room" });
 
-            const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New conversation" });
+            const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New" });
             await composeMenu.click();
             await page.getByRole("menuitem", { name: "New section" }).click();
 
@@ -246,7 +243,7 @@ test.describe("Room list custom sections", () => {
         test("should add the selected rooms to the new section", async ({ page, app }) => {
             await createRooms(app, page, ["alpha room", "beta room", "gamma room"]);
 
-            const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New conversation" });
+            const composeMenu = getRoomListHeader(page).getByRole("button", { name: "New" });
             await composeMenu.click();
             await page.getByRole("menuitem", { name: "New section" }).click();
             const dialog = page.getByRole("dialog", { name: "Create a section" });

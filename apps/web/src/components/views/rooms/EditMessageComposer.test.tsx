@@ -167,10 +167,10 @@ describe("<EditMessageComposer/>", () => {
     });
 
     describe("createEditContent", () => {
-        it("sends plaintext messages correctly", () => {
+        it("sends plaintext messages correctly", async () => {
             const model = new EditorModel([], createPartCreator());
             const documentOffset = new DocumentOffset(11, true);
-            model.update("hello world", "insertText", documentOffset);
+            await model.update("hello world", "insertText", documentOffset);
 
             const content = createEditContent(model, editedEvent);
 
@@ -190,10 +190,10 @@ describe("<EditMessageComposer/>", () => {
             });
         });
 
-        it("sends markdown messages correctly", () => {
+        it("sends markdown messages correctly", async () => {
             const model = new EditorModel([], createPartCreator());
             const documentOffset = new DocumentOffset(13, true);
-            model.update("hello *world*", "insertText", documentOffset);
+            await model.update("hello *world*", "insertText", documentOffset);
 
             const content = createEditContent(model, editedEvent);
 
@@ -217,10 +217,10 @@ describe("<EditMessageComposer/>", () => {
             });
         });
 
-        it("strips /me from messages and marks them as m.emote accordingly", () => {
+        it("strips /me from messages and marks them as m.emote accordingly", async () => {
             const model = new EditorModel([], createPartCreator());
             const documentOffset = new DocumentOffset(22, true);
-            model.update("/me blinks __quickly__", "insertText", documentOffset);
+            await model.update("/me blinks __quickly__", "insertText", documentOffset);
 
             const content = createEditContent(model, editedEvent);
 
@@ -244,10 +244,10 @@ describe("<EditMessageComposer/>", () => {
             });
         });
 
-        it("allows emoting with non-text parts", () => {
+        it("allows emoting with non-text parts", async () => {
             const model = new EditorModel([], createPartCreator());
             const documentOffset = new DocumentOffset(16, true);
-            model.update("/me ✨sparkles✨", "insertText", documentOffset);
+            await model.update("/me ✨sparkles✨", "insertText", documentOffset);
             expect(model.parts.length).toEqual(4); // Emoji count as non-text
 
             const content = createEditContent(model, editedEvent);
@@ -268,11 +268,11 @@ describe("<EditMessageComposer/>", () => {
             });
         });
 
-        it("allows sending double-slash escaped slash commands correctly", () => {
+        it("allows sending double-slash escaped slash commands correctly", async () => {
             const model = new EditorModel([], createPartCreator());
             const documentOffset = new DocumentOffset(32, true);
 
-            model.update("//dev/null is my favourite place", "insertText", documentOffset);
+            await model.update("//dev/null is my favourite place", "insertText", documentOffset);
 
             const content = createEditContent(model, editedEvent);
 
@@ -600,8 +600,8 @@ describe("<EditMessageComposer/>", () => {
 
         it("should attach the bundle to the new content before sending", async () => {
             const attachBundles = vi.fn(async (content: RoomMessageEventContent) => {
-                (content as unknown as Record<string, unknown>)["com.beeper.linkpreviews"] = [
-                    { matched_url: "https://example.org" },
+                (content as unknown as Record<string, unknown>)["m.url_previews"] = [
+                    { "matrix:matched_url": "https://example.org" },
                 ];
                 return false;
             });
@@ -617,7 +617,7 @@ describe("<EditMessageComposer/>", () => {
             const messageContent = mockClient.sendMessage.mock.calls[0][2] as RoomMessageEventContent &
                 ReplacementEvent<RoomMessageEventContent>;
             const newContent = messageContent["m.new_content"] as unknown as Record<string, unknown>;
-            expect(newContent["com.beeper.linkpreviews"]).toEqual([{ matched_url: "https://example.org" }]);
+            expect(newContent["m.url_previews"]).toEqual([{ "matrix:matched_url": "https://example.org" }]);
         });
 
         // The user cancelled the pending message while its preview images were uploading.

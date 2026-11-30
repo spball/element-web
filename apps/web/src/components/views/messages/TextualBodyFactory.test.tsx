@@ -33,6 +33,8 @@ import Modal from "../../../Modal";
 import ImageView from "../elements/ImageView";
 import { type UrlPreviewGroupViewModelProps } from "../../../viewmodels/message-body/UrlPreviewGroupViewModel";
 import SettingsStore from "../../../settings/SettingsStore";
+import dis from "../../../dispatcher/dispatcher";
+import { Action } from "../../../dispatcher/actions";
 
 vi.mock("../../../hooks/useMediaVisible", () => ({
     __esModule: true,
@@ -89,6 +91,7 @@ const mkFormattedMessage = (body: string, formattedBody: string): MatrixEvent =>
 describe("<TextualBody />", () => {
     afterEach(() => {
         vi.spyOn(global.Math, "random").mockRestore();
+        vi.restoreAllMocks();
     });
 
     let defaultRoom: Room;
@@ -124,6 +127,7 @@ describe("<TextualBody />", () => {
             getRooms: () => [defaultRoom, otherRoom],
             getAccountData: (): MatrixEvent | undefined => undefined,
             isGuest: () => false,
+            baseUrl: "https://server",
             mxcUrlToHttp: (s: string) => s,
             getUserId: () => "@user:example.com",
             fetchRoomEvent: () => {
@@ -291,6 +295,21 @@ describe("<TextualBody />", () => {
             expect(content.innerHTML).toMatchSnapshot();
         });
 
+        it("clicking a linkified MXID shows the user without navigating away from the room", () => {
+            const dispatchSpy = vi.spyOn(dis, "dispatch").mockImplementation(() => {});
+            const hash = window.location.hash;
+            const ev = mkRoomTextMessage("Chat with @user:example.com");
+            getComponent({ mxEvent: ev });
+
+            fireEvent.click(screen.getByRole("link", { name: "@user:example.com" }));
+
+            expect(dispatchSpy).toHaveBeenCalledWith({
+                action: Action.ViewUser,
+                member: expect.objectContaining({ userId: "@user:example.com" }),
+            });
+            expect(window.location.hash).toBe(hash);
+        });
+
         it("should pillify an MXID permalink", () => {
             const ev = mkRoomTextMessage("Chat with https://matrix.to/#/@user:example.com");
             const { container } = getComponent({ mxEvent: ev });
@@ -361,6 +380,7 @@ describe("<TextualBody />", () => {
                 on: (): void => undefined,
                 removeListener: (): void => undefined,
                 isGuest: () => false,
+                baseUrl: "https://server",
                 mxcUrlToHttp: (s: string) => s,
             });
             vi.mocked(matrixClient.getRoom).mockReturnValue(mkStubRoom(room1Id, "room name", matrixClient));
@@ -418,6 +438,19 @@ describe("<TextualBody />", () => {
             expect(container).toHaveTextContent("Hey Member");
             const content = container.querySelector(".mx_EventTile_body");
             expect(content).toMatchSnapshot();
+        });
+
+        it("clicking a user pill shows the user without navigating away from the room", () => {
+            const dispatchSpy = vi.spyOn(dis, "dispatch").mockImplementation(() => {});
+            const hash = window.location.hash;
+            const ev = mkFormattedMessage("Hey User", 'Hey <a href="https://matrix.to/#/@user:server">Member</a>');
+            const { container } = getComponent({ mxEvent: ev }, matrixClient);
+
+            // Click the anchor itself, as happy-dom follows links on clicks to their children before React can prevent it
+            fireEvent.click(container.querySelector("a.mx_UserPill")!);
+
+            expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ action: Action.ViewUser }));
+            expect(window.location.hash).toBe(hash);
         });
 
         it("pills do not appear in code blocks", () => {
@@ -508,6 +541,7 @@ describe("<TextualBody />", () => {
                 getAccountData: (): MatrixClient | undefined => undefined,
                 getUrlPreview: (url: string) => new Promise(() => {}),
                 isGuest: () => false,
+                baseUrl: "https://server",
                 mxcUrlToHttp: (s: string) => s,
             });
             vi.mocked(matrixClient.getRoom).mockReturnValue(mkStubRoom("room_id", "room name", matrixClient));
@@ -547,19 +581,6 @@ describe("<TextualBody />", () => {
                 expect(node).toHaveAttribute("href", links[index]);
             });
         });
-
-        it("should listen to showUrlPreview change", () => {
-            const ev = mkRoomTextMessage("Visit https://matrix.org/");
-
-            const { container, rerender } = getComponent({ mxEvent: ev, showUrlPreview: false }, matrixClient);
-            expect(container.querySelector(".mx_LinkPreviewGroup")).toBeNull();
-
-            getComponent({ mxEvent: ev, showUrlPreview: true }, matrixClient, rerender);
-            waitFor(() => {
-                // Asynchronous check since the VM needs to recalcuate.
-                expect(container.querySelector(".mx_LinkPreviewGroup")).toBeTruthy();
-            });
-        });
     });
     describe("url preview tiles", () => {
         const link = "https://matrix.org/";
@@ -591,6 +612,7 @@ describe("<TextualBody />", () => {
                 getAccountData: (): MatrixEvent | undefined => undefined,
                 getUrlPreview: vi.fn().mockResolvedValue(ogData()),
                 isGuest: () => false,
+                baseUrl: "https://server",
                 mxcUrlToHttp: (s: string) => s,
             });
             vi.mocked(matrixClient.getRoom).mockReturnValue(mkStubRoom("room_id", "room name", matrixClient));
@@ -647,6 +669,39 @@ describe("<TextualBody />", () => {
             expect(open).toHaveBeenCalledWith(link, "_blank", "noreferrer");
         });
 
+        it("shows the thumbnail in the tile and the original image in the lightbox", async () => {
+            vi.mocked(matrixClient.getUrlPreview).mockResolvedValue(
+                ogData({ ...ogImage, "og:image:type": "image/gif" }),
+            );
+            const createDialog = vi.spyOn(Modal, "createDialog").mockReturnValue({} as never);
+
+            await renderPreviews();
+
+            expect(screen.getByAltText("Matrix")).toHaveAttribute(
+                "src",
+                expect.stringContaining("https://server/_matrix/media/v3/thumbnail/example.org/preview?"),
+            );
+            fireEvent.click(screen.getByRole("button", { name: "View image" }));
+            expect(createDialog).toHaveBeenCalledWith(
+                ImageView,
+                expect.objectContaining({ src: "mxc://example.org/preview" }),
+                "mx_Dialog_lightbox",
+                undefined,
+                true,
+            );
+        });
+
+        it("should listen to showUrlPreview change", async () => {
+            const ev = mkRoomTextMessage(`Visit ${link}`);
+
+            const { rerender } = getComponent({ mxEvent: ev, showUrlPreview: false }, matrixClient);
+            expect(matrixClient.getUrlPreview).not.toHaveBeenCalled();
+            expect(screen.queryByRole("link", { name: "Matrix" })).not.toBeInTheDocument();
+
+            getComponent({ mxEvent: ev, showUrlPreview: true }, matrixClient, rerender);
+            await expect(screen.findByRole("link", { name: "Matrix" })).resolves.toHaveAttribute("href", link);
+        });
+
         it("expands the group when more previews are available than are shown", async () => {
             vi.mocked(matrixClient.getUrlPreview).mockImplementation(async (url: string) =>
                 ogData({ "og:title": `Preview of ${url}`, "og:url": url }),
@@ -697,33 +752,26 @@ describe("<TextualBody />", () => {
             return urlPreviewGroupProps.at(-1)!.urlPreviewKind;
         };
 
-        // Without the lab flag the bundle is ignored entirely and previews come from the server.
-        it("asks the server when the bundle feature is off", () => {
-            expect(renderAndGetKind()).toBe("fetchonly");
-        });
-
-        it("prefers the bundle when the bundle feature is on in an unencrypted room", () => {
-            enableSettings("feature_msc4095_url_preview_bundle");
+        it("prefers the bundle in an unencrypted room", () => {
             expect(renderAndGetKind({ isRoomEncrypted: false })).toBe("preferbundled");
         });
 
         // The user has not asked for the stricter behaviour, so an encrypted message whose bundle
         // is missing a preview may still be filled in by the server.
         it("prefers the bundle in an encrypted room when bundled-only is off", () => {
-            enableSettings("feature_msc4095_url_preview_bundle");
             expect(renderAndGetKind({ isRoomEncrypted: true })).toBe("preferbundled");
         });
 
         // The whole point of the setting: in an encrypted room nothing about the message, not even
         // one of its URLs, may be sent to the homeserver.
         it("uses the bundle only in an encrypted room when bundled-only is on", () => {
-            enableSettings("feature_msc4095_url_preview_bundle", "urlPreviewsEnabled_e2ee_bundled_only");
+            enableSettings("urlPreviewsEnabled_e2ee_bundled_only");
             expect(renderAndGetKind({ isRoomEncrypted: true })).toBe("bundledonly");
         });
 
         // The setting is about encrypted rooms only, so it must not restrict an unencrypted one.
         it("ignores bundled-only in an unencrypted room", () => {
-            enableSettings("feature_msc4095_url_preview_bundle", "urlPreviewsEnabled_e2ee_bundled_only");
+            enableSettings("urlPreviewsEnabled_e2ee_bundled_only");
             expect(renderAndGetKind({ isRoomEncrypted: false })).toBe("preferbundled");
         });
     });

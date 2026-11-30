@@ -27,7 +27,7 @@ exports[`<AddExistingToSpaceDialog /> > looks as expected 1`] = `
         >
           <span
             aria-label="Avatar"
-            class="_avatar_va14e_8 mx_BaseAvatar"
+            class="_avatar mx_BaseAvatar"
             data-color="2"
             data-testid="avatar-img"
             data-type="square"
@@ -36,12 +36,12 @@ exports[`<AddExistingToSpaceDialog /> > looks as expected 1`] = `
           >
             <img
               alt=""
-              class="_image_va14e_43"
+              class="_image"
               data-type="square"
               height="40px"
               loading="lazy"
               referrerpolicy="no-referrer"
-              src="http://this.is.a.url/avatar.url/room.png"
+              src="https://matrix-client.matrix.org/_matrix/media/v3/thumbnail/avatar.url/room?width=40&height=40&method=crop&allow_redirect=true"
               width="40px"
             />
           </span>
@@ -91,7 +91,7 @@ exports[`<AddExistingToSpaceDialog /> > looks as expected 1`] = `
         </div>
       </div>
       <div
-        class="_scrollbar_1d5jg_8 mx_AutoHideScrollbar mx_AddExistingToSpace_content"
+        class="_scrollbar mx_AutoHideScrollbar mx_AddExistingToSpace_content"
         tabindex="-1"
       >
         <span
